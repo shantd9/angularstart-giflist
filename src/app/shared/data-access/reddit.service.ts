@@ -21,7 +21,7 @@ export class RedditService {
   gifs = computed(() => this.state().gifs);
 
   // sources
-  private gifsLoaded$ = this.fetchFromReddit('gifs');
+  private gifsLoaded$ = this.fetchFromReddit('mildlyinfuriating');
 
 
   constructor() {
