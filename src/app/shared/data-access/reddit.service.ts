@@ -6,14 +6,14 @@ import {
   concatMap,
   debounceTime,
   distinctUntilChanged,
-  EMPTY,
+  EMPTY, expand,
   map,
   of,
   startWith,
   Subject,
   switchMap
 } from 'rxjs';
-import {HttpClient} from '@angular/common/http';
+import {HttpClient, HttpErrorResponse} from '@angular/common/http';
 import {FormControl} from '@angular/forms';
 
 export interface GifsState {
@@ -56,11 +56,31 @@ export class RedditService {
       this.pagination$.pipe(
         startWith(null),
         concatMap((lastKnownGif) =>
-          this.fetchFromReddit(subreddit, lastKnownGif, 20)
+          this.fetchFromReddit(subreddit, lastKnownGif, 20).pipe(
+            expand((response, index) => {
+              const { gifs, gifsRequired, lastKnownGif } = response;
+              const remainingGifsToFetch = gifsRequired - gifs.length;
+              const maxAttempts = 15;
+
+              const shouldKeepTrying =
+                remainingGifsToFetch > 0 &&
+                index < maxAttempts &&
+                lastKnownGif !== null;
+
+              return shouldKeepTrying
+                ? this.fetchFromReddit(
+                  subreddit,
+                  lastKnownGif,
+                  remainingGifsToFetch
+                )
+                : EMPTY;
+            })
+          )
         )
       )
     )
   );
+  private error$ = new Subject<string | null>();
 
   constructor() {
     //reducers
@@ -81,6 +101,13 @@ export class RedditService {
         lastKnownGif: null,
       }));
     });
+
+    this.error$.pipe(takeUntilDestroyed()).subscribe((error) =>
+      this.state.update((state) => ({
+        ...state,
+        error,
+      }))
+    );
   }
 
   private fetchFromReddit(
@@ -168,5 +195,16 @@ export class RedditService {
 
     // No useable formats available
     return null;
+  }
+
+  private handleError(err: HttpErrorResponse) {
+    // Handle specific error cases
+    if (err.status === 404 && err.url) {
+      this.error$.next(`Failed to load gifs for /r/${err.url.split('/')[4]}`);
+      return;
+    }
+
+    // Generic error if no cases match
+    this.error$.next(err.statusText);
   }
 }
